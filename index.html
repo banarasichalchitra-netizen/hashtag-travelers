@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hashtag Travelers Hostel</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#101418;--mute:#6b737c;--line:#e3e6e9;--tag:#00796b}
+@media(prefers-color-scheme:dark){:root{--bg:#101418;--fg:#f2f4f5;--mute:#9aa3ab;--line:#2b323a;--tag:#4fd1bd}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:600px;padding:0 16px 90px;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+h1{font-size:20px;text-align:center}h1 b{color:var(--tag);font-size:28px}
+input,textarea,button{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:12px;padding:10px}
+input[type=text],input[type=password],textarea{width:100%;margin:4px 0}
+input[type=checkbox]{margin-right:8px}
+button{cursor:pointer}.main{background:var(--fg);color:var(--bg);font-weight:600}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:var(--bg);border-top:1px solid var(--line);padding:6px}
+nav button{border:0;color:var(--mute);flex:1;max-width:120px}nav button.on{color:var(--fg);font-weight:700}
+article{display:flex;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.av{flex:0 0 38px;height:38px;border-radius:50%;background:var(--tag);color:var(--bg);display:grid;place-items:center;font-weight:700}
+.body{flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.body img{display:block;max-width:100%;border-radius:12px;margin-top:8px}
+small{color:var(--mute)}.act{border:0;padding:4px 10px 0 0;color:var(--mute)}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0}.row input[type=text]{flex:1}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1><b>#</b> Hashtag Travelers Hostel</h1>
+
+<div id="login" hidden>
+  <input type="text" id="lid" placeholder="User ID" autocapitalize="none">
+  <input type="password" id="lpw" placeholder="Password">
+  <button class="main" id="go">Log in</button>
+  <p><small>Ask the front desk for your user ID and password.</small></p>
+</div>
+
+<main id="app" hidden>
+  <div id="composer">
+    <textarea id="text" rows="3" placeholder="What's new at the hostel?"></textarea>
+    <div class="row"><input type="file" id="photo" accept="image/*"><button class="main" id="post">Post</button></div>
+  </div>
+  <div id="list"></div>
+  <div id="chatbar" class="row" hidden><input type="text" id="msg" placeholder="Message everyone"><button class="main" id="send">Send</button></div>
+  <div id="admin" hidden>
+    <h3>Add a guest</h3>
+    <input type="text" id="gname" placeholder="Guest name">
+    <input type="text" id="gid" placeholder="User ID (letters and numbers)" autocapitalize="none">
+    <input type="text" id="gpw" placeholder="Password">
+    <div class="row"><button id="gen">Generate password</button><button class="main" id="add">Create account</button></div>
+    <h3>Features</h3>
+    <label class="row"><input type="checkbox" data-f="chat">Guest chat</label>
+    <label class="row"><input type="checkbox" data-f="guestPosts">Guests can post</label>
+    <label class="row"><input type="checkbox" data-f="guestPhotos">Guests can add photos</label>
+    <h3>Accounts</h3><div id="users"></div>
+  </div>
+  <p><button class="act" id="out">Log out</button></p>
+</main>
+
+<nav id="nav" hidden></nav>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+const config = {
+  apiKey: "AIzaSyAUgnuPWeHJOcfMXQ_Ntf0u_1TQ7JfNm8Q",
+  authDomain: "hashtag-hostel.firebaseapp.com",
+  projectId: "hashtag-hostel",
+  storageBucket: "hashtag-hostel.firebasestorage.app",
+  messagingSenderId: "953299864438",
+  appId: "1:953299864438:web:6a5e800124138157b70857"
+};
+
+firebase.initializeApp(config);
+const auth = firebase.auth(), db = firebase.firestore();
+const $ = id => document.getElementById(id);
+const email = id => id.trim().toLowerCase().replace("@",".") + "@hashtag.app";
+const now = () => firebase.firestore.FieldValue.serverTimestamp();
+const fail = e => alert(e.message);
+let me, tab="feed", posts=[], chat=[], flags={chat:true,guestPosts:true,guestPhotos:true};
+
+function el(tag, text, cls){ const e=document.createElement(tag); if(text)e.textContent=text; if(cls)e.className=cls; return e; }
+function button(label, fn){ const b=el("button",label,"act"); b.onclick=()=>Promise.resolve(fn()).catch(fail); return b; }
+
+function card(d, ref){
+  const a=el("article"), body=el("div",null,"body");
+  const when=d.at ? d.at.toDate().toLocaleString([], {dateStyle:"medium",timeStyle:"short"}) : "now";
+  body.append(el("strong",d.name+" "), el("small",when), el("div",d.text));
+  if(d.img){ const i=el("img"); i.src=d.img; i.alt="Photo from "+d.name; body.append(i); }
+  if(me.role==="admin" || d.uid===me.uid) body.append(button("Delete",()=>confirm("Delete this?") && ref.delete()));
+  a.append(el("div",(d.name||"?")[0].toUpperCase(),"av"), body);
+  return [a, body];
+}
+
+function postCard(p){
+  const ref=db.collection("posts").doc(p.id), [a,body]=card(p,ref);
+  const liked=p.likes.includes(me.uid), F=firebase.firestore.FieldValue;
+  body.append(
+    button((liked?"♥ ":"♡ ")+p.likes.length, ()=>ref.update({likes: liked?F.arrayRemove(me.uid):F.arrayUnion(me.uid)})),
+    button("Replies", async()=>{
+      const s=await ref.collection("replies").orderBy("at").get();
+      const box=el("div");
+      s.forEach(r=>box.append(card(r.data(),r.ref)[0]));
+      box.append(button("Write a reply", async()=>{
+        const t=prompt("Your reply");
+        if(t){ await ref.collection("replies").add({uid:me.uid,name:me.name,text:t.slice(0,500),at:now()}); box.remove(); }
+      }));
+      body.querySelector(".replies")?.remove(); box.className="replies"; body.append(box);
+    }));
+  return a;
+}
+
+function draw(){
+  const admin=me.role==="admin";
+  const tabs=[["feed","Home"],["notice","Announcements"]];
+  if(admin||flags.chat) tabs.push(["chat","Chat"]);
+  if(admin) tabs.push(["admin","Admin"]);
+  if(!tabs.some(t=>t[0]===tab)) tab="feed";
+  $("nav").replaceChildren(...tabs.map(([k,label])=>{ const b=button(label,()=>{tab=k;draw()}); b.className=k===tab?"on":""; return b; }));
+  $("composer").hidden = !(admin || (tab==="feed" && flags.guestPosts)) || !["feed","notice"].includes(tab);
+  $("photo").hidden = !(admin||flags.guestPhotos);
+  $("chatbar").hidden = tab!=="chat";
+  $("admin").hidden = tab!=="admin";
+  let items=[];
+  if(tab==="chat") items=chat.map(m=>card(m,db.collection("chat").doc(m.id))[0]);
+  else if(tab!=="admin") items=posts.filter(p=>tab==="feed"||p.kind==="notice").map(postCard);
+  if(!items.length && tab!=="admin") items=[el("p","Nothing here yet.")];
+  $("list").replaceChildren(...items);
+}
+
+function shrink(file){
+  return new Promise((ok,no)=>{
+    const i=new Image();
+    i.onload=()=>{
+      const s=Math.min(1,900/Math.max(i.width,i.height)), c=document.createElement("canvas");
+      c.width=i.width*s; c.height=i.height*s; c.getContext("2d").drawImage(i,0,0,c.width,c.height);
+      ok(c.toDataURL("image/jpeg",0.7));
+    };
+    i.onerror=()=>no(new Error("That photo could not be read. Try a JPG or PNG."));
+    i.src=URL.createObjectURL(file);
+  });
+}
+
+function start(){
+  const listen=(q,fn)=>q.onSnapshot(fn, fail);
+  const rows=s=>s.docs.map(d=>({id:d.id,...d.data()}));
+  listen(db.collection("posts").orderBy("at","desc").limit(50), s=>{posts=rows(s);draw()});
+  listen(db.collection("chat").orderBy("at","desc").limit(60), s=>{chat=rows(s).reverse();draw()});
+  listen(db.doc("settings/app"), s=>{
+    Object.assign(flags,s.data());
+    document.querySelectorAll("[data-f]").forEach(c=>c.checked=flags[c.dataset.f]);
+    draw();
+  });
+  if(me.role==="admin") listen(db.collection("users"), s=>{
+    $("users").replaceChildren(...s.docs.map(d=>{
+      const u=d.data(), row=el("div",u.name+" ("+u.loginId+") "+(u.active?"":"blocked "),"row");
+      if(u.role!=="admin") row.append(button(u.active?"Block":"Unblock",()=>d.ref.update({active:!u.active})));
+      return row;
+    }));
+  });
+}
+
+auth.onAuthStateChanged(async user=>{
+  $("login").hidden=!!user;
+  if(!user) return;
+  try{
+    const snap=await db.doc("users/"+user.uid).get();
+    if(!snap.exists || !snap.data().active) throw new Error("This account is not active.");
+    me={uid:user.uid,...snap.data()};
+    $("app").hidden=$("nav").hidden=false;
+    start(); draw();
+  }catch(e){ fail(e); await auth.signOut(); $("login").hidden=false; }
+});
+
+$("go").onclick=()=>auth.signInWithEmailAndPassword(email($("lid").value),$("lpw").value)
+  .catch(()=>alert("Wrong user ID or password."));
+$("out").onclick=()=>auth.signOut().then(()=>location.reload());
+
+$("post").onclick=async()=>{
+  const text=$("text").value.trim(), file=$("photo").files[0];
+  if(!text&&!file) return;
+  $("post").disabled=true;
+  try{
+    const img=file?await shrink(file):"";
+    await db.collection("posts").add({uid:me.uid,name:me.name,text:text.slice(0,500),img,likes:[],kind:tab==="notice"?"notice":"post",at:now()});
+    $("text").value=$("photo").value="";
+  }catch(e){fail(e)}
+  $("post").disabled=false;
+};
+
+$("send").onclick=()=>{
+  const text=$("msg").value.trim(); if(!text)return;
+  $("msg").value="";
+  db.collection("chat").add({uid:me.uid,name:me.name,text:text.slice(0,500),at:now()}).catch(fail);
+};
+
+$("gen").onclick=()=>$("gpw").value=Array.from(crypto.getRandomValues(new Uint32Array(8)),n=>"abcdefghjkmnpqrstuvwxyz23456789"[n%31]).join("");
+
+$("add").onclick=async()=>{
+  const name=$("gname").value.trim(), id=$("gid").value.trim().toLowerCase(), pw=$("gpw").value;
+  if(!name||!/^[a-z0-9._-]+$/.test(id)||pw.length<6) return alert("Enter a name, a user ID without spaces and a password of 6 or more characters.");
+  // A second app instance keeps the admin logged in while creating the guest
+  const second=firebase.apps[1]||firebase.initializeApp(config,"second");
+  try{
+    const {user}=await second.auth().createUserWithEmailAndPassword(email(id),pw);
+    await db.doc("users/"+user.uid).set({name,loginId:id,role:"guest",active:true});
+    await second.auth().signOut();
+    alert("Account created.\nUser ID: "+id+"\nPassword: "+pw);
+    $("gname").value=$("gid").value=$("gpw").value="";
+  }catch(e){fail(e)}
+};
+
+document.querySelectorAll("[data-f]").forEach(c=>c.onchange=()=>
+  db.doc("settings/app").set({[c.dataset.f]:c.checked},{merge:true}).catch(fail));
+</script>
+</body>
+</html>
